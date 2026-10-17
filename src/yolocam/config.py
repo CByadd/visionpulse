@@ -10,6 +10,7 @@ log = logging.getLogger(__name__)
 
 APP_DIR = Path(os.getenv("APPDATA") or Path.home()) / "YoloCam"
 CONFIG_PATH = APP_DIR / "config.json"
+HISTORY_PATH = APP_DIR / "history.sqlite"
 # shortcut: models/ next to the source tree; move under APP_DIR when packaging (Phase 6).
 MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 IMG_SIZES = (320, 480, 640)
@@ -23,11 +24,16 @@ class Settings:
     imgsz: int = 640
     auto_announce: bool = True
     muted: bool = False
+    volume: float = 1.0  # 0..1
+    rate: float = 0.0  # -1 (slow) .. 1 (fast)
+    history_enabled: bool = False  # opt-in
 
     def validated(self) -> "Settings":
         self.camera_index = min(max(int(self.camera_index), 0), 9)
         self.confidence = min(max(float(self.confidence), 0.05), 0.95)
-        for name in ("auto_announce", "muted"):
+        self.volume = min(max(float(self.volume), 0.0), 1.0)
+        self.rate = min(max(float(self.rate), -1.0), 1.0)
+        for name in ("auto_announce", "muted", "history_enabled"):
             if not isinstance(getattr(self, name), bool):
                 setattr(self, name, getattr(Settings, name))
         if self.imgsz not in IMG_SIZES:

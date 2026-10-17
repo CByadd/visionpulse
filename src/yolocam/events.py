@@ -54,6 +54,7 @@ class AnnouncementTracker:
         self._last_said: dict[str, float] = {}
         self._last_seen: dict[str, float] = {}
         self.stable: dict[str, int] = {}
+        self.last_said: dict[str, int] = {}  # counts behind the most recent sentence
 
     def update(self, counts: Mapping[str, int], now: float) -> str | None:
         """Feed one frame's {label: count}. Returns a sentence to speak, or None."""
@@ -77,11 +78,13 @@ class AnnouncementTracker:
     def describe_scene(self, now: float) -> str:
         """Everything currently stable, ignoring cooldowns."""
         if not self.stable:
+            self.last_said = {}
             return "I don't see anything I recognize."
         self._mark_said(self.stable, now)  # so auto-announce doesn't repeat it right after
         return f"I see {phrase(self.stable)}."
 
     def _mark_said(self, counts: Mapping[str, int], now: float) -> None:
+        self.last_said = dict(counts)
         for label, n in counts.items():
             self._announced[label] = max(n, self._announced.get(label, 0))
             self._last_said[label] = now

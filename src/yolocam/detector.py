@@ -52,6 +52,14 @@ class UltralyticsDetector:
         ]
 
 
+def list_models(folder: Path) -> list[str]:
+    """Model files/folders ultralytics can load: .pt, .onnx, OpenVINO exports."""
+    if not folder.is_dir():
+        return []
+    return sorted(p.name for p in folder.iterdir()
+                  if p.suffix in (".pt", ".onnx") or (p.is_dir() and p.name.endswith("_openvino_model")))
+
+
 @lru_cache(maxsize=1)
 def load_detector(path: Path, imgsz: int) -> UltralyticsDetector:
     """Keeps the last model loaded so Stop/Start doesn't reload it."""

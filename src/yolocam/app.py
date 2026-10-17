@@ -28,4 +28,7 @@ def main() -> int:
     app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     window = MainWindow(config.load())
     window.show()
-    return app.exec()
+    window.refresh_cameras()
+    code = app.exec()
+    config.save(window.settings)
+    return code

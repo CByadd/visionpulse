@@ -23,7 +23,7 @@ YoloCam/
 | 1 | Design | `architecture.md`, this file, `git init` | Review | Done |
 | 2 | Detection prototype | uv env, model setup, `config.py`, `camera.py`, `detector.py`, `pipeline.py`, minimal `ui.py` (preview, Start/Stop, FPS, latency) | `test_camera` (fake source, reconnect, invalid frames, newest-frame), `test_detector` (bus.jpg), `test_pipeline` (offscreen Qt). Hardware: webcam, DSHOW vs MSMF, FPS | Code + tests done; webcam check blocked (see log) |
 | 3 | Voice | `events.py`, `speech.py`, Mute, Describe Scene, auto-announce | `test_events` (fake clock). GUI frame interval measured while speaking | Done |
-| 4 | Desktop app | Full control panel, settings persistence, camera/model switching, error states, `history.py`, dark theme | `test_config`, `test_history`, 20× start/stop leak test | Pending |
+| 4 | Desktop app | Full control panel, settings persistence, camera/model switching, error states, `history.py`, dark theme | `test_config`, `test_history`, 20× start/stop leak test | Done (live webcam pending) |
 | 5 | Mobile camera | `phone.py`, `phone.html`, certs, token, QR, status, reconnect | `test_phone` (loopback aiortc client: bad token rejected, frames arrive, disconnect detected). Manual phone latency test | Pending |
 | 6 | Testing and packaging | `scripts/bench.py`, README (setup, troubleshooting, packaging, AGPL) | Socket-guard offline test, airplane-mode run, benchmarks recorded | Pending |
 
@@ -53,3 +53,15 @@ YoloCam/
   - 35 tests pass. New: events (fake clock, 2–30 FPS), speech (Qt `mock` engine), bool validation in config.
   - GUI stall check, offscreen, with a 10 ms timer: WinRT (Qt's default) `say()` returns in 8 ms and the worst event-loop gap while speaking is 21 ms (baseline 11 ms). SAPI blocks ~40–86 ms on its first `say()` only, then ~8 ms. The engine stays on the GUI thread; no QThread fallback needed.
   - Known limit: when the count of a label drops (2 cups → 1), the tracker doesn't announce it. A label resets only after it has been fully absent for `forget_s`.
+- 2026‑10‑17, Phase 4:
+  - The full control panel is in place:
+    - Source: camera list from a background probe, plus Refresh. Refresh is disabled while running so the probe doesn't fight the open camera.
+    - Detection: model list from `models/`, input size, live confidence.
+    - Speech: Describe Scene, Mute, auto-announce, volume, rate.
+    - History: opt-in toggle, event count, Clear (with confirmation).
+    - Status bar: camera, model, FPS and latency.
+  - Changing the camera, model or input size restarts the pipeline. Settings are saved to `config.json` on exit.
+  - Error states: "not found, retrying" or "lost, reconnecting" on the preview and status bar; a missing model stops the run with a message; inference errors show in the status bar.
+  - `history.py`: SQLite sessions/events, off by default, holds no frame data. Clear also runs VACUUM.
+  - 43 tests pass. New: `test_history`, `test_ui` (20× Start/Stop with no leaked threads and every source closed, announcements recorded, camera switching, live confidence, missing model, history off by default).
+  - Native-platform render on `bus.jpg` frames: dark theme OK, ~17 FPS with the UI running, 4 people and the bus detected.
