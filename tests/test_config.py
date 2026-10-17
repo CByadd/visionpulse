@@ -22,3 +22,10 @@ def test_values_are_clamped_and_sanitized(tmp_path):
                              "model": r"..\..\evil.pt", "unknown": 1}))
     s = config.load(p)
     assert (s.camera_index, s.confidence, s.imgsz, s.model) == (0, 0.95, 640, "evil.pt")
+
+
+def test_bool_fields_reject_non_bools(tmp_path):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps({"auto_announce": "false", "muted": 1}))
+    s = config.load(p)
+    assert s.auto_announce is True and s.muted is False

@@ -21,10 +21,15 @@ class Settings:
     model: str = "yolo26n.pt"  # file or folder name inside MODELS_DIR
     confidence: float = 0.5
     imgsz: int = 640
+    auto_announce: bool = True
+    muted: bool = False
 
     def validated(self) -> "Settings":
         self.camera_index = min(max(int(self.camera_index), 0), 9)
         self.confidence = min(max(float(self.confidence), 0.05), 0.95)
+        for name in ("auto_announce", "muted"):
+            if not isinstance(getattr(self, name), bool):
+                setattr(self, name, getattr(Settings, name))
         if self.imgsz not in IMG_SIZES:
             self.imgsz = 640
         # Keep only the name so a config value can't point outside MODELS_DIR.

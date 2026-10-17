@@ -85,6 +85,6 @@ Resolved for Python 3.13 / win_amd64 on 2026‑10‑17. Exact pins are in `uv.lo
 | Mobile | `getUserMedia` needs HTTPS; the self-signed cert shows a warning once | Cert fingerprint shown on the desktop; README steps |
 | Mobile | mDNS ICE candidates, virtual adapters, WiFi client isolation, firewall | aioice mDNS support, peer-reflexive candidates, troubleshooting guide, allow on Private networks only |
 | Security | Other LAN devices | Token, single peer, DTLS‑SRTP, LAN bind, server only runs on demand |
-| Speech | COM thread affinity, overlap, backlog | Asynchronous QTextToSpeech on the GUI thread, at most one pending phrase, cooldowns. Fallback: its own QThread |
+| Speech | COM thread affinity, overlap, backlog | Asynchronous QTextToSpeech (WinRT default) on the GUI thread, at most one pending phrase, cooldowns. Measured: worst GUI gap 21 ms while speaking |
 | Camera | Slow MSMF open, no device names | DSHOW first with MSMF fallback, "Camera N" labels |
 | Packaging | ~1 GB PyInstaller build | Onedir build. Supported path is `uv sync && uv run python -m yolocam` |
