@@ -24,7 +24,7 @@ YoloCam/
 | 2 | Detection prototype | uv env, model setup, `config.py`, `camera.py`, `detector.py`, `pipeline.py`, minimal `ui.py` (preview, Start/Stop, FPS, latency) | `test_camera` (fake source, reconnect, invalid frames, newest-frame), `test_detector` (bus.jpg), `test_pipeline` (offscreen Qt). Hardware: webcam, DSHOW vs MSMF, FPS | Code + tests done; webcam check blocked (see log) |
 | 3 | Voice | `events.py`, `speech.py`, Mute, Describe Scene, auto-announce | `test_events` (fake clock). GUI frame interval measured while speaking | Done |
 | 4 | Desktop app | Full control panel, settings persistence, camera/model switching, error states, `history.py`, dark theme | `test_config`, `test_history`, 20× start/stop leak test | Done (live webcam pending) |
-| 5 | Mobile camera | `phone.py`, `phone.html`, certs, token, QR, status, reconnect | `test_phone` (loopback aiortc client: bad token rejected, frames arrive, disconnect detected). Manual phone latency test | Pending |
+| 5 | Mobile camera | `phone.py`, `phone.html`, certs, token, QR, status, reconnect | `test_phone` (loopback aiortc client: bad token rejected, frames arrive, disconnect detected). Manual phone latency test | Done (manual phone test pending) |
 | 6 | Testing and packaging | `scripts/bench.py`, README (setup, troubleshooting, packaging, AGPL) | Socket-guard offline test, airplane-mode run, benchmarks recorded | Pending |
 
 ## Testing strategy
@@ -65,3 +65,15 @@ YoloCam/
   - `history.py`: SQLite sessions/events, off by default, holds no frame data. Clear also runs VACUUM.
   - 43 tests pass. New: `test_history`, `test_ui` (20× Start/Stop with no leaked threads and every source closed, announcements recorded, camera switching, live confidence, missing model, history off by default).
   - Native-platform render on `bus.jpg` frames: dark theme OK, ~17 FPS with the UI running, 4 people and the bus detected.
+- 2026‑10‑17, Phase 5:
+  - `phone.py`: aiohttp HTTPS server plus an aiortc peer on its own asyncio thread.
+    - EC P‑256 self-signed cert, created once in `%APPDATA%\YoloCam\cert`, with its SHA‑256 fingerprint shown in the UI.
+    - New 128-bit token on every server start. The page and `/offer` both return 403 without it, and malformed offers get 400.
+    - One peer at a time: a new offer replaces the old peer.
+    - Found by reading the aiortc source: `iceServers=None` means Google STUN, so the server passes `[]`. A test asserts the answer has no srflx/relay candidates.
+  - `PhoneSource.open()` fails until a phone is connected. The camera label shows "Phone: not found, retrying…" while waiting and "lost, reconnecting…" after a drop.
+  - `static/phone.html`: back camera at 640×480, max 15 fps, sendonly; waits for ICE gathering; retries every 2s; wake lock; CSP plus no-referrer. It's included in the wheel.
+  - UI: "Phone (Wi-Fi)" is a source. The server runs only while it's selected. The pairing panel shows the QR code (segno), URL, status and fingerprint.
+  - 47 tests pass. New: `test_phone` (token/400s, cert reuse, real loopback WebRTC frames, disconnect detected) and a UI test for the phone source lifecycle.
+  - Environment: this agent shell sets `PYTHONDONTWRITEBYTECODE=1`, so torch recompiled on every run. `uv sync --compile-bytecode` precompiles it (now in the README). Today's timings were skewed by an unrelated build holding the CPU at 100%; the Phase 2 numbers still stand.
+  - **Manual, pending:** a real phone test. The Wi‑Fi profile is currently **Public**; it must be Private for the phone to connect.

@@ -11,6 +11,8 @@ log = logging.getLogger(__name__)
 APP_DIR = Path(os.getenv("APPDATA") or Path.home()) / "YoloCam"
 CONFIG_PATH = APP_DIR / "config.json"
 HISTORY_PATH = APP_DIR / "history.sqlite"
+CERT_DIR = APP_DIR / "cert"
+PHONE_PORT = 8443
 # shortcut: models/ next to the source tree; move under APP_DIR when packaging (Phase 6).
 MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
 IMG_SIZES = (320, 480, 640)
@@ -18,6 +20,7 @@ IMG_SIZES = (320, 480, 640)
 
 @dataclass
 class Settings:
+    source: str = "camera"  # "camera" or "phone"
     camera_index: int = 0
     model: str = "yolo26n.pt"  # file or folder name inside MODELS_DIR
     confidence: float = 0.5
@@ -36,6 +39,8 @@ class Settings:
         for name in ("auto_announce", "muted", "history_enabled"):
             if not isinstance(getattr(self, name), bool):
                 setattr(self, name, getattr(Settings, name))
+        if self.source not in ("camera", "phone"):
+            self.source = "camera"
         if self.imgsz not in IMG_SIZES:
             self.imgsz = 640
         # Keep only the name so a config value can't point outside MODELS_DIR.

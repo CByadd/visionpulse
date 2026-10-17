@@ -54,7 +54,8 @@ A local Windows desktop app. It takes video from a webcam, a USB camera or a pho
 - **Phone:**
   - aiohttp HTTPS server bound to the LAN IP, with a self-signed cert (`cryptography`).
   - A per-session 128-bit token is passed in the URL/QR. `/offer` returns 403 without it. One peer at a time.
-  - No STUN/TURN. Media is encrypted with DTLS‑SRTP. The server runs only while Phone is the selected source.
+  - No STUN/TURN: `iceServers=[]` is passed explicitly, because aiortc's default (None) uses Google STUN. Media is encrypted with DTLS‑SRTP. The server runs only while Phone is the selected source.
+  - `PhoneSource` adapts the server to `FrameSource`, so `CaptureWorker`'s retry and status logic covers the phone too. `close()` leaves the server running; the UI owns its lifetime.
 - **Privacy:** no video is ever stored. History stores announcement events only and is opt-in.
 
 ## Dependencies

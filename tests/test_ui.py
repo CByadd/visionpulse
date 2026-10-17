@@ -74,7 +74,7 @@ def test_runs_announces_and_records_history(qapp, window):
 
 def test_switching_camera_restarts_on_new_source(qapp, window):
     window.refresh_cameras()
-    assert wait_until(lambda: window.camera_combo.count() == 2, 3, qapp)
+    assert wait_until(lambda: window.camera_combo.count() == 3, 3, qapp)
     window.start()
     assert got_frame(qapp, window)
     window.camera_combo.setCurrentIndex(window.camera_combo.findData(1))
@@ -104,3 +104,23 @@ def test_history_off_by_default(qapp, monkeypatch, tmp_path):
     w = ui.MainWindow(Settings(), SpeechEngine("mock"), history_path=tmp_path / "h.sqlite")
     assert w.history_label.text() == "Off" and not (tmp_path / "h.sqlite").exists()
     w.close()
+
+
+def test_phone_source_runs_server_only_while_selected(qapp, window, monkeypatch, tmp_path):
+    from functools import partial
+
+    from yolocam.phone import PhoneServer
+
+    monkeypatch.setattr(ui, "PhoneServer", partial(PhoneServer, host="127.0.0.1"))
+    monkeypatch.setattr(ui, "PHONE_PORT", 0)
+    monkeypatch.setattr(ui, "CERT_DIR", tmp_path / "cert")
+    window.camera_combo.setCurrentIndex(window.camera_combo.findData("phone"))
+    assert window.settings.source == "phone" and window._phone is not None
+    assert not window.phone_box.isHidden() and not window.qr_label.pixmap().isNull()
+    assert window._phone.token in window.phone_url.text()
+    assert wait_until(lambda: window.phone_state.text() == "Waiting for phone…", 3, qapp)
+    window.start()  # no phone yet: capture keeps retrying, UI stays responsive
+    assert wait_until(lambda: "Phone: not found" in window.camera_label.text(), 5, qapp)
+    window.stop()
+    window.camera_combo.setCurrentIndex(window.camera_combo.findData(0))
+    assert window._phone is None and window.phone_box.isHidden() and window.settings.source == "camera"

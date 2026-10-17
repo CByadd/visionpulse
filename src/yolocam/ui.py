@@ -1,5 +1,6 @@
 """Main window: live preview plus source, detection, speech and history controls."""
 
+import io
 import logging
 import threading
 import time
@@ -7,16 +8,18 @@ from collections import Counter
 from functools import partial
 from pathlib import Path
 
+import segno
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QMainWindow,
                                QMessageBox, QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
 from .camera import CaptureWorker, LatestFrame, OpenCVSource, probe_cameras
-from .config import HISTORY_PATH, IMG_SIZES, MODELS_DIR, Settings
+from .config import CERT_DIR, HISTORY_PATH, IMG_SIZES, MODELS_DIR, PHONE_PORT, Settings
 from .detector import list_models, load_detector
 from .events import AnnouncementTracker
 from .history import History
+from .phone import PhoneServer, PhoneSource
 from .pipeline import FrameResult, InferenceWorker
 from .speech import SpeechEngine
 
@@ -31,6 +34,9 @@ _CAMERA_TEXT = {
 }
 
 
+PHONE_ITEM = "Phone (Wi-Fi)"
+
+
 def _slider(lo: int, hi: int, value: int) -> QSlider:
     s = QSlider(Qt.Orientation.Horizontal)
     s.setRange(lo, hi)
@@ -41,6 +47,7 @@ def _slider(lo: int, hi: int, value: int) -> QSlider:
 class MainWindow(QMainWindow):
     camera_status = Signal(object, str)  # (source, status), emitted from the capture thread
     cameras_found = Signal(list)  # emitted from the probe thread
+    phone_status = Signal(str)  # emitted from the phone server thread
 
     def __init__(self, settings: Settings, speech: SpeechEngine | None = None,
                  history_path: Path = HISTORY_PATH) -> None:
@@ -57,6 +64,7 @@ class MainWindow(QMainWindow):
         self._fps_sum, self._fps_n = 0.0, 0
         self._capture: CaptureWorker | None = None
         self._worker: InferenceWorker | None = None
+        self._phone: PhoneServer | None = None
         self.setWindowTitle("YoloCam")
         self.resize(1200, 720)
 
@@ -73,6 +81,9 @@ class MainWindow(QMainWindow):
         # Source
         self.camera_combo = QComboBox()
         self.camera_combo.addItem(f"Camera {settings.camera_index}", settings.camera_index)
+        self.camera_combo.addItem(PHONE_ITEM, "phone")
+        if settings.source == "phone":
+            self.camera_combo.setCurrentIndex(1)
         self.camera_combo.currentIndexChanged.connect(self._on_camera_changed)
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.clicked.connect(self.refresh_cameras)
@@ -146,11 +157,27 @@ class MainWindow(QMainWindow):
         hist_group = QGroupBox("History (stored only on this PC)")
         hist_group.setLayout(hist_layout)
 
+        # Phone pairing, shown while Phone is the source
+        self.qr_label = QLabel(alignment=Qt.AlignmentFlag.AlignCenter)
+        self.phone_url = QLabel()
+        self.phone_url.setWordWrap(True)
+        self.phone_url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.phone_fp = QLabel()
+        self.phone_fp.setWordWrap(True)
+        self.phone_fp.setStyleSheet("color:#999; font-size:10px;")
+        self.phone_state = QLabel()
+        phone_layout = QVBoxLayout()
+        for w in (self.qr_label, self.phone_url, self.phone_state, self.phone_fp):
+            phone_layout.addWidget(w)
+        self.phone_box = QGroupBox("Phone camera (same Wi-Fi)")
+        self.phone_box.setLayout(phone_layout)
+        self.phone_box.hide()
+
         self.objects_label = QLabel("Objects: none")
         self.objects_label.setWordWrap(True)
 
         side = QVBoxLayout()
-        for w in (self.start_btn, source_box, det_box, speech_box, hist_group, self.objects_label):
+        for w in (self.start_btn, source_box, self.phone_box, det_box, speech_box, hist_group, self.objects_label):
             side.addWidget(w)
         side.addStretch()
         side_panel = QWidget()
@@ -172,6 +199,8 @@ class MainWindow(QMainWindow):
 
         self.camera_status.connect(self._on_camera_status)
         self.cameras_found.connect(self._on_cameras_found)
+        self.phone_status.connect(self._on_phone_status)
+        self._apply_source()
         if settings.history_enabled:
             self._open_history()
         self._update_history_label()
@@ -185,10 +214,15 @@ class MainWindow(QMainWindow):
     def start(self) -> None:
         if self.running:
             return
+        if self.settings.source == "phone" and not self._phone:
+            self.statusBar().showMessage("Phone server is not running. See the Phone camera panel.", 8000)
+            self._sync_run_ui()
+            return
         frames = LatestFrame()
         self.tracker.reset()
         self._fps_sum, self._fps_n = 0.0, 0
-        source = OpenCVSource(self.settings.camera_index)
+        source = (PhoneSource(self._phone) if self.settings.source == "phone"
+                  else OpenCVSource(self.settings.camera_index))
         self._capture = CaptureWorker(source, frames, partial(self.camera_status.emit, source))
         load = partial(load_detector, MODELS_DIR / self.settings.model, self.settings.imgsz)
         self._worker = InferenceWorker(frames, load, self.settings.confidence)
@@ -276,16 +310,61 @@ class MainWindow(QMainWindow):
         self.camera_combo.clear()
         for i in sorted(set(found) | {self.settings.camera_index}):
             self.camera_combo.addItem(f"Camera {i}" + ("" if i in found else " (not found)"), i)
-        self.camera_combo.setCurrentIndex(self.camera_combo.findData(self.settings.camera_index))
+        self.camera_combo.addItem(PHONE_ITEM, "phone")
+        current = "phone" if self.settings.source == "phone" else self.settings.camera_index
+        self.camera_combo.setCurrentIndex(self.camera_combo.findData(current))
         self.camera_combo.blockSignals(False)
         self.refresh_btn.setEnabled(not self.running)
         if not found:
             self.statusBar().showMessage("No cameras found. Check the camera privacy setting or plug one in.", 8000)
 
     def _on_camera_changed(self, _index: int) -> None:
-        if (idx := self.camera_combo.currentData()) is not None:
-            self.settings.camera_index = idx
-            self._restart_if_running()
+        data = self.camera_combo.currentData()
+        if data is None:
+            return
+        if data == "phone":
+            self.settings.source = "phone"
+        else:
+            self.settings.source, self.settings.camera_index = "camera", data
+        was_running = self.running
+        self.stop()
+        self._apply_source()
+        if was_running:
+            self.start()
+
+    def _apply_source(self) -> None:
+        """Run the phone server only while Phone is the selected source."""
+        want = self.settings.source == "phone"
+        self.phone_box.setVisible(want)
+        if want and not self._phone:
+            server = None
+            try:
+                server = PhoneServer(CERT_DIR, port=PHONE_PORT, on_status=self.phone_status.emit)
+                server.start()
+            except Exception as e:
+                log.exception("phone server failed")
+                if server:
+                    server.stop()
+                self.phone_state.setText(f"Phone server failed: {e}")
+                self.qr_label.clear()
+                return
+            self._phone = server
+            buf = io.BytesIO()
+            segno.make(server.url, error="m").save(buf, kind="png", scale=5, border=2)
+            qr = QPixmap()
+            qr.loadFromData(buf.getvalue())
+            self.qr_label.setPixmap(qr)
+            self.phone_url.setText(f"Scan with the phone, or open:\n{server.url}")
+            self.phone_fp.setText("Certificate SHA-256 (check it matches the phone's warning page):\n"
+                                  + server.fingerprint)
+        elif not want and self._phone:
+            self._phone.stop()
+            self._phone = None
+
+    def _on_phone_status(self, status: str) -> None:
+        text = {"waiting": "Waiting for phone…", "connecting": "Phone connecting…",
+                "connected": "Phone connected", "disconnected": "Phone disconnected, waiting…"}
+        self.phone_state.setText(text.get(status, status))
 
     def _on_model_changed(self, name: str) -> None:
         self.settings.model = name
@@ -371,6 +450,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:
         self.stop()
+        if self._phone:
+            self._phone.stop()
+            self._phone = None
         if self._history:
             self._history.close()
         super().closeEvent(event)

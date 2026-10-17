@@ -10,6 +10,10 @@ dependencies = [
     "opencv-python==5.0.0.93",
     "pyside6-essentials==6.12.0",
     "pyside6-addons==6.12.0",  # QtTextToSpeech
+    "aiortc==1.15.0",
+    "aiohttp==3.14.5",
+    "cryptography==50.0.2",  # self-signed cert for the phone page
+    "segno==1.6.6",
 ]
 
 [project.scripts]

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YoloCam Phone Camera</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #111; color: #eee;
+         display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+  video { width: 100%; max-width: 640px; background: #000; border-radius: 8px; }
+  button { font-size: 18px; padding: 12px 24px; border-radius: 8px; border: 0; background: #2d6cdf; color: #fff; }
+  button:disabled { background: #444; }
+  #status { min-height: 1.4em; text-align: center; }
+  .ok { color: #5d5; } .bad { color: #f77; }
+</style>
+</head>
+<body>
+<h3>YoloCam phone camera</h3>
+<video id="preview" autoplay muted playsinline></video>
+<button id="go">Start camera</button>
+<div id="status">Video stays on your local network and is processed on the computer.</div>
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("t") || "";
+const statusEl = document.getElementById("status");
+const button = document.getElementById("go");
+let stream = null, pc = null, retryTimer = null, wakeLock = null;
+
+function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
+
+async function keepAwake() {
+  // The stream stops if the screen sleeps.
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch (e) { /* unsupported */ }
+}
+
+function scheduleRetry() {
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, 2000);
+}
+
+async function waitForIce(peer) {
+  if (peer.iceGatheringState === "complete") return;
+  await new Promise(resolve => {
+    const done = () => { if (peer.iceGatheringState === "complete") resolve(); };
+    peer.addEventListener("icegatheringstatechange", done);
+    setTimeout(resolve, 3000);  // LAN host candidates arrive fast; don't hang on odd interfaces
+  });
+}
+
+async function connect() {
+  if (pc) pc.close();
+  const peer = pc = new RTCPeerConnection({ iceServers: [] });  // LAN only, no STUN
+  for (const track of stream.getVideoTracks()) peer.addTransceiver(track, { direction: "sendonly" });
+  peer.addEventListener("connectionstatechange", () => {
+    if (peer !== pc) return;
+    const s = peer.connectionState;
+    if (s === "connected") setStatus("Connected. Point the camera at objects.", "ok");
+    else if (s === "failed" || s === "disconnected" || s === "closed") {
+      setStatus("Connection lost. Retrying…", "bad");
+      scheduleRetry();
+    }
+  });
+  try {
+    setStatus("Connecting…");
+    await peer.setLocalDescription(await peer.createOffer());
+    await waitForIce(peer);
+    const res = await fetch("/offer?t=" + encodeURIComponent(token), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sdp: peer.localDescription.sdp, type: peer.localDescription.type }),
+    });
+    if (res.status === 403) { setStatus("Pairing code expired. Scan the QR code in YoloCam again.", "bad"); return; }
+    if (!res.ok) throw new Error("server said " + res.status);
+    await peer.setRemoteDescription(await res.json());
+  } catch (e) {
+    setStatus("Can't reach YoloCam (" + e.message + "). Retrying…", "bad");
+    scheduleRetry();
+  }
+}
+
+button.addEventListener("click", async () => {
+  button.disabled = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 },
+               frameRate: { ideal: 15, max: 15 } },
+    });
+  } catch (e) {
+    setStatus("Camera blocked: " + e.message + ". Allow camera access for this page.", "bad");
+    button.disabled = false;
+    return;
+  }
+  document.getElementById("preview").srcObject = stream;
+  button.textContent = "Streaming";
+  keepAwake();
+  connect();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && stream) { keepAwake(); if (!pc || pc.connectionState !== "connected") connect(); }
+});
+</script>
+</body>
+</html>
