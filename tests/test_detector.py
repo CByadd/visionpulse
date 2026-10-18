@@ -32,3 +32,10 @@ def test_draw_marks_frame():
     img = np.zeros((100, 100, 3), np.uint8)
     draw(img, [Detection("cup", 0.9, (10, 30, 60, 90))])
     assert img.any()
+
+
+def test_warm_up_logs_instead_of_raising(tmp_path, caplog):
+    from yolocam.detector import warm_up
+
+    warm_up(tmp_path / "missing.pt", 640)
+    assert "warm-up failed" in caplog.text

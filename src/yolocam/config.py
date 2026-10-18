@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import sys
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -13,8 +14,9 @@ CONFIG_PATH = APP_DIR / "config.json"
 HISTORY_PATH = APP_DIR / "history.sqlite"
 CERT_DIR = APP_DIR / "cert"
 PHONE_PORT = 8443
-# shortcut: models/ next to the source tree; move under APP_DIR when packaging (Phase 6).
-MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
+# models/ sits at the project root, or next to YoloCam.exe in a PyInstaller build.
+MODELS_DIR = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+              else Path(__file__).resolve().parents[2]) / "models"
 IMG_SIZES = (320, 480, 640)
 
 

@@ -2,6 +2,7 @@
 
 import logging
 import os
+import threading
 import zlib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -42,10 +43,12 @@ class UltralyticsDetector:
         self._model = YOLO(str(path))
         self._names = self._model.names
         self.imgsz = imgsz
+        self._lock = threading.Lock()  # ultralytics predictors aren't thread-safe
         log.info("model loaded path=%s imgsz=%d classes=%d", path, imgsz, len(self._names))
 
     def detect(self, frame: np.ndarray, conf: float) -> list[Detection]:
-        boxes = self._model.predict(frame, conf=conf, imgsz=self.imgsz, verbose=False)[0].boxes
+        with self._lock:
+            boxes = self._model.predict(frame, conf=conf, imgsz=self.imgsz, verbose=False)[0].boxes
         return [
             Detection(self._names[int(c)], float(p), tuple(int(v) for v in xyxy))
             for c, p, xyxy in zip(boxes.cls.tolist(), boxes.conf.tolist(), boxes.xyxy.tolist())
@@ -60,10 +63,28 @@ def list_models(folder: Path) -> list[str]:
                   if p.suffix in (".pt", ".onnx") or (p.is_dir() and p.name.endswith("_openvino_model")))
 
 
+_load_lock = threading.Lock()
+
+
 @lru_cache(maxsize=1)
+def _cached_detector(path: Path, imgsz: int) -> UltralyticsDetector:
+    return UltralyticsDetector(path, imgsz)
+
+
 def load_detector(path: Path, imgsz: int) -> UltralyticsDetector:
     """Keeps the last model loaded so Stop/Start doesn't reload it."""
-    return UltralyticsDetector(path, imgsz)
+    with _load_lock:  # warm-up and Start may ask at the same time
+        return _cached_detector(path, imgsz)
+
+
+def warm_up(path: Path, imgsz: int) -> None:
+    """Load the model and run one inference in the background at launch. torch's
+    first predict pays a large one-time import cost, and this keeps it off the first Start."""
+    try:
+        load_detector(path, imgsz).detect(np.zeros((64, 64, 3), np.uint8), 0.5)
+        log.info("model warm path=%s", path)
+    except Exception:
+        log.exception("model warm-up failed path=%s", path)  # Start reports it to the user
 
 
 _PALETTE = [(56, 56, 255), (151, 157, 255), (31, 112, 255), (29, 178, 255), (49, 210, 207),

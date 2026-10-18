@@ -20,7 +20,10 @@ dependencies = [
 yolocam = "yolocam.app:main"
 
 [dependency-groups]
-dev = ["pytest==9.1.1"]
+dev = [
+    "pyinstaller==6.22.3",
+    "pytest==9.1.1",
+]
 
 [build-system]
 requires = ["uv_build>=0.8,<1"]

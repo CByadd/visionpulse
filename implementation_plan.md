@@ -13,7 +13,7 @@ YoloCam/
     events.py  speech.py  pipeline.py  history.py  phone.py  ui.py
     static/phone.html
   tests/
-  scripts/bench.py
+  scripts/bench.py  scripts/launch.py   # benchmark; PyInstaller entry
 ```
 
 ## Phases
@@ -25,7 +25,7 @@ YoloCam/
 | 3 | Voice | `events.py`, `speech.py`, Mute, Describe Scene, auto-announce | `test_events` (fake clock). GUI frame interval measured while speaking | Done |
 | 4 | Desktop app | Full control panel, settings persistence, camera/model switching, error states, `history.py`, dark theme | `test_config`, `test_history`, 20× start/stop leak test | Done (live webcam pending) |
 | 5 | Mobile camera | `phone.py`, `phone.html`, certs, token, QR, status, reconnect | `test_phone` (loopback aiortc client: bad token rejected, frames arrive, disconnect detected). Manual phone latency test | Done (manual phone test pending) |
-| 6 | Testing and packaging | `scripts/bench.py`, README (setup, troubleshooting, packaging, AGPL) | Socket-guard offline test, airplane-mode run, benchmarks recorded | Pending |
+| 6 | Testing and packaging | `scripts/bench.py`, README (setup, troubleshooting, packaging, AGPL) | Socket-guard offline test, airplane-mode run, benchmarks recorded | Done (manual runs pending) |
 
 ## Testing strategy
 - **Pure logic:** events (fake clock), config validation, history (temp DB), phrases.
@@ -77,3 +77,12 @@ YoloCam/
   - 47 tests pass. New: `test_phone` (token/400s, cert reuse, real loopback WebRTC frames, disconnect detected) and a UI test for the phone source lifecycle.
   - Environment: this agent shell sets `PYTHONDONTWRITEBYTECODE=1`, so torch recompiled on every run. `uv sync --compile-bytecode` precompiles it (now in the README). Today's timings were skewed by an unrelated build holding the CPU at 100%; the Phase 2 numbers still stand.
   - **Manual, pending:** a real phone test. The Wi‑Fi profile is currently **Public**; it must be Private for the phone to connect.
+- 2026‑10‑17, Phase 6:
+  - `scripts/bench.py` benchmarks every model in `models/` at 320/480/640 on a 720p frame and prints the CPU load first. Today's run was at 100% load from an unrelated build (198/280/470 ms), so the README keeps the idle Phase 2 numbers (48 ms at 640).
+  - Offline guard: `tests/offline_guard.py` is a pytest plugin that blocks DNS lookups of names and connections to non-local IPs. `test_offline` runs the detector, pipeline, phone and UI tests under it in a fresh process. It passes, so there were no internet attempts.
+  - Model warm-up at launch (`detector.warm_up` in a background thread) moves torch's one-time first-predict cost off the first Start. `UltralyticsDetector.detect` and `load_detector` now take locks, since warm-up and Start can overlap.
+  - Packaging: `MODELS_DIR` resolves next to `YoloCam.exe` when frozen. The console log handler is skipped when there's no stderr (windowed build). PyInstaller is pinned as a dev dependency, with `scripts/launch.py` as the entry point.
+  - README: setup, usage, phone pairing, privacy, troubleshooting, benchmark, tests, packaging, AGPL notice.
+  - 50 tests pass.
+  - **Manual, pending (user):** live webcam, real phone, airplane-mode run.
+  - Packaged build verified: the README's PyInstaller command builds `build/dist/YoloCam` (991 MB). Launched offscreen, the exe logs speech ready, the model loaded and the model warm, with no errors. The smoke test caught a real bug first: torchvision 0.29 loads `_C_stable.pyd` through `torch.ops.load_library`, which PyInstaller can't see (not even with `--collect-binaries`), so NMS was missing. Fixed with an explicit `--add-binary`.

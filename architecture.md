@@ -39,7 +39,7 @@ A local Windows desktop app. It takes video from a webcam, a USB camera or a pho
 | `config.py` | Validated JSON settings in `%APPDATA%\YoloCam` | `Settings`, `load()`, `save()` |
 | `history.py` | Optional SQLite announcement log (off by default) | `History.record()`, `clear()` |
 | `ui.py` | Dark PySide6 main window | `MainWindow` |
-| `app.py` / `__main__.py` | Wiring, logging, ordered shutdown | `main()` |
+| `app.py` / `__main__.py` | Wiring, logging, background model warm-up, ordered shutdown | `main()` |
 
 ### Design details
 - **Detector:**
